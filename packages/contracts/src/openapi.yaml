@@ -1,0 +1,220 @@
+openapi: 3.1.0
+info:
+  title: TradeFlow API
+  version: 1.0.0
+components:
+  parameters:
+    CompanyId:
+      name: x-company-id
+      in: header
+      required: true
+      schema:
+        type: string
+    UserId:
+      name: x-user-id
+      in: header
+      required: true
+      schema:
+        type: string
+  schemas:
+    Job:
+      type: object
+      required: [id, companyId, customerName, workerName, tradeType, status, createdAt]
+      properties:
+        id:
+          type: string
+        companyId:
+          type: string
+        customerName:
+          type: string
+        workerName:
+          type: string
+        tradeType:
+          type: string
+          enum: [ELECTRICAL]
+        status:
+          type: string
+          enum: [OPEN, DRAFT_READY, APPROVED, EXPORTED]
+        createdAt:
+          type: string
+    QueueTask:
+      type: object
+      required: [id, companyId, type, status, createdAt]
+      properties:
+        id:
+          type: string
+        companyId:
+          type: string
+        type:
+          type: string
+          enum: [AI_DRAFT, PDF, QBO_SYNC]
+        status:
+          type: string
+          enum: [QUEUED, PROCESSED]
+        createdAt:
+          type: string
+        processedAt:
+          type: string
+paths:
+  /v1/auth/token:
+    post:
+      summary: Issue JWT token for authenticated API use
+      responses:
+        "200":
+          description: OK
+  /v1/jobs:
+    post:
+      summary: Create job
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerName, workerName]
+              properties:
+                customerName:
+                  type: string
+                workerName:
+                  type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+  /v1/jobs/{jobId}:
+    get:
+      summary: Get job
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+  /v1/media/upload-url:
+    post:
+      summary: Create signed upload URL
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+  /v1/ai-drafts:
+    post:
+      summary: Start AI draft generation
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "202":
+          description: Accepted
+  /v1/ai-drafts/{draftId}:
+    get:
+      summary: Get AI draft
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - name: draftId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+  /v1/ai-drafts/{draftId}/approve:
+    post:
+      summary: Approve AI draft
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - name: draftId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+  /v1/documents/{jobId}/pdf:
+    post:
+      summary: Generate PDF report
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Accepted
+  /v1/integrations/quickbooks/sync:
+    post:
+      summary: Sync invoice draft to QuickBooks
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Accepted
+  /v1/queue/tasks:
+    get:
+      summary: List queue tasks
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+  /v1/integrations/quickbooks/webhook:
+    post:
+      summary: Receive QuickBooks webhook callbacks
+      parameters:
+        - name: x-qbo-signature
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Accepted
+  /v1/transcriptions:
+    post:
+      summary: Transcribe uploaded voice note
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+  /v1/audit-logs:
+    get:
+      summary: List tenant audit events
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK

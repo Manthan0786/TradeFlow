@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tradeflow.dev/schemas/ai-draft.json",
+  "title": "AIDraft",
+  "type": "object",
+  "required": [
+    "job_summary",
+    "customer_summary",
+    "internal_notes",
+    "parts_mentioned",
+    "estimate_confidence",
+    "invoice_line_items",
+    "photo_captions",
+    "recommended_next_actions"
+  ],
+  "properties": {
+    "job_summary": { "type": "string", "minLength": 1 },
+    "customer_summary": { "type": "string", "minLength": 1 },
+    "internal_notes": { "type": "string", "minLength": 1 },
+    "parts_mentioned": { "type": "array", "items": { "type": "string" } },
+    "labor_type": { "type": "string" },
+    "estimate_confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "follow_up_questions": { "type": "array", "items": { "type": "string" } },
+    "invoice_line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["description", "quantity", "unit_price"],
+        "properties": {
+          "description": { "type": "string" },
+          "quantity": { "type": "number", "minimum": 0 },
+          "unit_price": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "photo_captions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["photo_id", "caption"],
+        "properties": {
+          "photo_id": { "type": "string" },
+          "caption": { "type": "string" }
+        }
+      }
+    },
+    "compliance_flags": { "type": "array", "items": { "type": "string" } },
+    "recommended_next_actions": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

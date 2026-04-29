@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  users     User[]
+  jobs      Job[]
+}
+
+model User {
+  id        String   @id @default(uuid())
+  companyId String
+  email     String   @unique
+  role      String
+  createdAt DateTime @default(now())
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Job {
+  id           String   @id @default(uuid())
+  companyId    String
+  customerName String
+  workerName   String
+  status       String   @default("OPEN")
+  createdAt    DateTime @default(now())
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  media        Media[]
+  aiDrafts     AIDraft[]
+  documents    Document[]
+  syncs        IntegrationSync[]
+}
+
+model Media {
+  id        String   @id @default(uuid())
+  companyId String
+  jobId     String
+  kind      String
+  key       String
+  createdAt DateTime @default(now())
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model AIDraft {
+  id         String   @id @default(uuid())
+  companyId  String
+  jobId      String
+  payload    Json
+  confidence Float
+  status     String   @default("QUEUED")
+  createdAt  DateTime @default(now())
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model Document {
+  id        String   @id @default(uuid())
+  companyId String
+  jobId     String
+  type      String   @default("PDF")
+  status    String   @default("QUEUED")
+  key       String
+  createdAt DateTime @default(now())
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model IntegrationSync {
+  id             String   @id @default(uuid())
+  companyId      String
+  jobId          String
+  provider       String   @default("QUICKBOOKS")
+  entityType     String   @default("INVOICE_DRAFT")
+  status         String   @default("QUEUED")
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
+  job            Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model QueueTask {
+  id          String   @id @default(uuid())
+  companyId   String
+  type        String
+  payload     Json
+  status      String   @default("QUEUED")
+  createdAt   DateTime @default(now())
+  processedAt DateTime?
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  companyId  String
+  actorUser  String
+  action     String
+  entityType String
+  entityId   String
+  payload    Json
+  createdAt  DateTime @default(now())
+}
