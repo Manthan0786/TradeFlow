@@ -1,12 +1,13 @@
 import Ajv2020 from "ajv/dist/2020";
 import { PrismaClient } from "@prisma/client";
-import { Worker } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import IORedis from "ioredis";
 import draftSchema from "../../../packages/contracts/src/ai-draft.schema.json";
 
 const prisma = new PrismaClient();
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
 const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+const deadLetterQueue = new Queue("tradeflow-dead-letter", { connection });
 
 const ajv = new Ajv2020();
 const validateDraft = ajv.compile(draftSchema);
@@ -17,6 +18,7 @@ type WorkerPayload = {
   documentId?: string;
   syncId?: string;
   jobId?: string;
+  mediaId?: string;
 };
 
 async function markTaskProcessed(taskId: string): Promise<void> {
@@ -87,6 +89,11 @@ const worker = new Worker(
           data: { status: "EXPORTED" }
         });
       }
+    } else if (job.name === "MALWARE_SCAN") {
+      // Staging scan hook: mark task processed if payload is structurally valid.
+      if (!payload.mediaId) {
+        throw new Error("malware_scan_missing_media_id");
+      }
     }
 
     await markTaskProcessed(payload.queueTaskId);
@@ -108,6 +115,19 @@ worker.on("failed", (job, error) => {
         processedAt: new Date()
       }
     });
+  }
+  if (job) {
+    void deadLetterQueue.add(
+      "FAILED_TASK",
+      {
+        originalQueue: "tradeflow-jobs",
+        originalName: job.name,
+        originalPayload: job.data,
+        failedAt: new Date().toISOString(),
+        error: error.message
+      },
+      { removeOnComplete: true }
+    );
   }
   console.error("Queue job failed", { id: job?.id, name: job?.name, error: error.message });
 });

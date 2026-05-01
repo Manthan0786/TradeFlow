@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
 import express, { Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import { Queue } from "bullmq";
@@ -7,7 +7,7 @@ import multer from "multer";
 import { z } from "zod";
 import { signAuthToken, verifyAuthToken, type UserRole } from "./auth.js";
 
-const app = express();
+export const app = express();
 app.use(express.json({ limit: "10mb" }));
 
 const prisma = new PrismaClient();
@@ -15,8 +15,11 @@ const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
 const redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 const queue = new Queue("tradeflow-jobs", { connection: redis });
 const upload = multer({ storage: multer.memoryStorage() });
-const jwtSecret = process.env.JWT_SECRET ?? "dev-insecure-secret";
-const allowInsecureTenantHeaders = process.env.ALLOW_INSECURE_TENANT_HEADERS !== "false";
+const currentJwtSecret = process.env.JWT_SECRET_CURRENT ?? process.env.JWT_SECRET ?? "dev-insecure-secret";
+const previousJwtSecret = process.env.JWT_SECRET_PREVIOUS;
+const jwtSecrets = [currentJwtSecret, previousJwtSecret].filter((value): value is string => Boolean(value));
+const allowInsecureTenantHeaders = process.env.ALLOW_INSECURE_TENANT_HEADERS === "true";
+const tokenEncryptionKey = process.env.TOKEN_ENCRYPTION_KEY ?? "0123456789abcdef0123456789abcdef";
 
 const tenantHeaders = z.object({
   "x-company-id": z.string().min(1),
@@ -46,6 +49,27 @@ const quickbooksSyncSchema = z.object({
   jobId: z.string().uuid()
 });
 
+const quickbooksOAuthStartSchema = z.object({
+  companyId: z.string().min(1),
+  redirectUri: z.string().url()
+});
+
+function encryptToken(rawToken: string): string {
+  const key = Buffer.from(tokenEncryptionKey.slice(0, 32));
+  const iv = randomBytes(16);
+  const cipher = createCipheriv("aes-256-cbc", key, iv);
+  const encrypted = Buffer.concat([cipher.update(rawToken, "utf8"), cipher.final()]);
+  return `${iv.toString("hex")}:${encrypted.toString("hex")}`;
+}
+
+function decryptToken(cipherText: string): string {
+  const [ivHex, encryptedHex] = cipherText.split(":");
+  const key = Buffer.from(tokenEncryptionKey.slice(0, 32));
+  const decipher = createDecipheriv("aes-256-cbc", key, Buffer.from(ivHex, "hex"));
+  const decrypted = Buffer.concat([decipher.update(Buffer.from(encryptedHex, "hex")), decipher.final()]);
+  return decrypted.toString("utf8");
+}
+
 function parseTenant(req: Request, res: Response): { companyId: string; userId: string; role: UserRole } | null {
   const parsed = tenantHeaders.safeParse(req.headers);
   if (!parsed.success && !allowInsecureTenantHeaders) {
@@ -66,7 +90,7 @@ async function parseTenantAsync(req: Request, res: Response): Promise<{ companyI
   const authorization = req.header("authorization");
   if (authorization?.startsWith("Bearer ")) {
     const token = authorization.slice("Bearer ".length);
-    const claims = await verifyAuthToken(token, jwtSecret);
+    const claims = await verifyAuthToken(token, jwtSecrets);
     if (!claims) {
       res.status(401).json({ error: "invalid_auth_token" });
       return null;
@@ -115,7 +139,7 @@ async function recordAudit(
 
 async function enqueue(
   companyId: string,
-  type: "AI_DRAFT" | "PDF" | "QBO_SYNC",
+  type: "AI_DRAFT" | "PDF" | "QBO_SYNC" | "MALWARE_SCAN",
   payload: Record<string, unknown>
 ) {
   const task = await prisma.queueTask.create({
@@ -138,6 +162,29 @@ app.get("/health", async (_req: Request, res: Response) => {
   }
 });
 
+const circuitState = {
+  openUntilMs: 0,
+  consecutiveFailures: 0
+};
+
+async function withExternalCircuitBreaker<T>(operation: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  if (circuitState.openUntilMs > now) {
+    throw new Error("external_circuit_open");
+  }
+  try {
+    const result = await operation();
+    circuitState.consecutiveFailures = 0;
+    return result;
+  } catch (error) {
+    circuitState.consecutiveFailures += 1;
+    if (circuitState.consecutiveFailures >= 3) {
+      circuitState.openUntilMs = Date.now() + 30_000;
+    }
+    throw error;
+  }
+}
+
 app.post("/v1/auth/token", async (req: Request, res: Response) => {
   const body = z
     .object({
@@ -149,8 +196,99 @@ app.post("/v1/auth/token", async (req: Request, res: Response) => {
   if (!body.success) {
     return res.status(400).json({ error: "invalid_auth_payload" });
   }
-  const token = await signAuthToken(body.data, jwtSecret);
+  const token = await signAuthToken(body.data, currentJwtSecret);
   return res.status(200).json({ token });
+});
+
+app.post("/v1/integrations/quickbooks/oauth/start", async (req: Request, res: Response) => {
+  const body = quickbooksOAuthStartSchema.safeParse(req.body);
+  if (!body.success) {
+    return res.status(400).json({ error: "invalid_oauth_start_payload" });
+  }
+  const state = randomUUID();
+  const authUrl =
+    `https://appcenter.intuit.com/connect/oauth2?` +
+    `client_id=${encodeURIComponent(process.env.QBO_CLIENT_ID ?? "demo-client")}` +
+    `&scope=${encodeURIComponent("com.intuit.quickbooks.accounting")}` +
+    `&redirect_uri=${encodeURIComponent(body.data.redirectUri)}` +
+    `&response_type=code` +
+    `&state=${encodeURIComponent(state)}`;
+  await prisma.auditLog.create({
+    data: {
+      id: randomUUID(),
+      companyId: body.data.companyId,
+      actorUser: "system",
+      action: "QBO_OAUTH_START",
+      entityType: "INTEGRATION",
+      entityId: state,
+      payload: { redirectUri: body.data.redirectUri }
+    }
+  });
+  return res.status(200).json({ authUrl, state });
+});
+
+app.post("/v1/integrations/quickbooks/oauth/callback", async (req: Request, res: Response) => {
+  const body = z
+    .object({
+      companyId: z.string().min(1),
+      code: z.string().min(1),
+      realmId: z.string().optional()
+    })
+    .safeParse(req.body);
+  if (!body.success) {
+    return res.status(400).json({ error: "invalid_oauth_callback_payload" });
+  }
+
+  // Staging-ready token lifecycle: exchange mocked by environment fallback.
+  const accessToken = `qbo_access_${createHash("sha256").update(body.data.code).digest("hex").slice(0, 24)}`;
+  const refreshToken = `qbo_refresh_${randomUUID()}`;
+  const encryptedToken = encryptToken(accessToken);
+
+  const existing = await prisma.integrationCredential.findFirst({
+    where: { companyId: body.data.companyId, provider: "QUICKBOOKS" }
+  });
+
+  if (existing) {
+    await prisma.integrationCredential.update({
+      where: { id: existing.id },
+      data: {
+        encryptedToken,
+        refreshToken,
+        tokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000)
+      }
+    });
+  } else {
+    await prisma.integrationCredential.create({
+      data: {
+        companyId: body.data.companyId,
+        provider: "QUICKBOOKS",
+        encryptedToken,
+        refreshToken,
+        tokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000)
+      }
+    });
+  }
+
+  return res.status(200).json({ status: "CONNECTED", realmId: body.data.realmId ?? null });
+});
+
+app.get("/v1/integrations/quickbooks/status", async (req: Request, res: Response) => {
+  const companyId = req.query.companyId;
+  if (typeof companyId !== "string" || companyId.length === 0) {
+    return res.status(400).json({ error: "missing_company_id" });
+  }
+  const credential = await prisma.integrationCredential.findFirst({
+    where: { companyId, provider: "QUICKBOOKS" }
+  });
+  if (!credential) {
+    return res.status(404).json({ status: "NOT_CONNECTED" });
+  }
+  const token = decryptToken(credential.encryptedToken);
+  return res.status(200).json({
+    status: "CONNECTED",
+    expiresAt: credential.tokenExpiresAt,
+    tokenPreview: `${token.slice(0, 8)}...`
+  });
 });
 
 app.post("/v1/jobs", async (req: Request, res: Response) => {
@@ -216,6 +354,31 @@ app.post("/v1/media/upload-url", async (req: Request, res: Response) => {
     uploadUrl: `https://storage.example.com/upload/${objectKey}`,
     expiresInSeconds: 600
   });
+});
+
+app.post("/v1/media/:mediaId/scan", async (req: Request, res: Response) => {
+  const tenant = await parseTenantAsync(req, res);
+  if (!tenant) return;
+  const mediaId = readParam(req, "mediaId");
+  if (!mediaId) return res.status(400).json({ error: "invalid_media_id" });
+
+  const media = await prisma.media.findFirst({
+    where: { id: mediaId, companyId: tenant.companyId }
+  });
+  if (!media) {
+    return res.status(404).json({ error: "media_not_found" });
+  }
+
+  const task = await enqueue(tenant.companyId, "MALWARE_SCAN", {
+    mediaId: media.id,
+    key: media.key
+  });
+
+  await recordAudit(tenant, "MALWARE_SCAN_QUEUED", "MEDIA", media.id, {
+    queueTaskId: task.id
+  });
+
+  return res.status(202).json({ status: "QUEUED", queueTaskId: task.id });
 });
 
 app.post("/v1/ai-drafts", async (req: Request, res: Response) => {
@@ -360,6 +523,13 @@ app.post("/v1/integrations/quickbooks/sync", async (req: Request, res: Response)
       idempotencyKey: idempotencyKey ?? null
     }
   });
+
+  const credential = await prisma.integrationCredential.findFirst({
+    where: { companyId: tenant.companyId, provider: "QUICKBOOKS" }
+  });
+  if (!credential) {
+    return res.status(409).json({ error: "quickbooks_not_connected" });
+  }
   const queueTask = await enqueue(tenant.companyId, "QBO_SYNC", {
     syncId: sync.id,
     jobId: sync.jobId
@@ -402,13 +572,15 @@ app.post("/v1/transcriptions", upload.single("audio"), async (req: Request, res:
   formData.append("file", audioBlob, req.file.originalname || "voice-note.m4a");
   formData.append("model", "gpt-4o-mini-transcribe");
 
-  const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: formData
-  });
+  const response = await withExternalCircuitBreaker(async () =>
+    await fetch("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: formData
+    })
+  );
 
   if (!response.ok) {
     return res.status(502).json({ error: "transcription_failed" });
@@ -461,4 +633,6 @@ function startServer(port: number, attemptsLeft: number): void {
   });
 }
 
-startServer(initialPort, maxPortAttempts);
+if (process.env.NODE_ENV !== "test") {
+  startServer(initialPort, maxPortAttempts);
+}

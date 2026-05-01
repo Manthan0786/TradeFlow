@@ -12,7 +12,7 @@ describe("auth token helpers", () => {
       "test-secret"
     );
 
-    const claims = await verifyAuthToken(token, "test-secret");
+    const claims = await verifyAuthToken(token, ["test-secret"]);
     expect(claims).toMatchObject({
       companyId: "company-a",
       userId: "user-a",
@@ -30,7 +30,21 @@ describe("auth token helpers", () => {
       "test-secret"
     );
 
-    const claims = await verifyAuthToken(token, "bad-secret");
+    const claims = await verifyAuthToken(token, ["bad-secret"]);
     expect(claims).toBeNull();
+  });
+
+  it("accepts token signed by previous rotating key", async () => {
+    const token = await signAuthToken(
+      {
+        companyId: "company-a",
+        userId: "user-a",
+        role: "TECHNICIAN"
+      },
+      "old-secret"
+    );
+
+    const claims = await verifyAuthToken(token, ["new-secret", "old-secret"]);
+    expect(claims?.role).toBe("TECHNICIAN");
   });
 });

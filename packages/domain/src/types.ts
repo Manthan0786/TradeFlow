@@ -6,7 +6,7 @@ export type JobStatus = "OPEN" | "DRAFT_READY" | "APPROVED" | "EXPORTED";
 
 export type MediaKind = "PHOTO_BEFORE" | "PHOTO_AFTER" | "VOICE_NOTE";
 
-export type QueueTaskType = "AI_DRAFT" | "PDF" | "QBO_SYNC";
+export type QueueTaskType = "AI_DRAFT" | "PDF" | "QBO_SYNC" | "MALWARE_SCAN";
 
 export interface Job extends TenantScoped {
   id: string;
@@ -66,7 +66,7 @@ export interface QueueTask extends TenantScoped {
   id: string;
   type: QueueTaskType;
   payload: Record<string, unknown>;
-  status: "QUEUED" | "PROCESSED";
+  status: "QUEUED" | "PROCESSED" | "FAILED";
   createdAt: Date;
   processedAt?: Date;
 }

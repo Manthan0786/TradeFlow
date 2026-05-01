@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TradeFlow | Skill exchange with trust",
+  title: "TradeFlow | Trust Infrastructure For Skill Exchange",
   description:
-    "TradeFlow helps people exchange skills with trust, structure, and clear collaboration.",
+    "TradeFlow is building the trust layer for skill exchange with structured agreements, transparent milestones, and portable reputation.",
   openGraph: {
-    title: "TradeFlow | Skill exchange with trust",
+    title: "TradeFlow | Trust Infrastructure For Skill Exchange",
     description:
-      "Discover TradeFlow's mission, vision, and the problem we solve for skill-based trade.",
+      "Explore the problem, mission, and vision behind TradeFlow's mobile-first skill exchange network.",
     type: "website"
   }
 };

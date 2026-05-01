@@ -62,6 +62,24 @@ paths:
       responses:
         "200":
           description: OK
+  /v1/integrations/quickbooks/oauth/start:
+    post:
+      summary: Start QuickBooks OAuth connection flow
+      responses:
+        "200":
+          description: OK
+  /v1/integrations/quickbooks/oauth/callback:
+    post:
+      summary: Complete QuickBooks OAuth callback exchange
+      responses:
+        "200":
+          description: OK
+  /v1/integrations/quickbooks/status:
+    get:
+      summary: Get QuickBooks connection status
+      responses:
+        "200":
+          description: OK
   /v1/jobs:
     post:
       summary: Create job
@@ -114,6 +132,20 @@ paths:
       responses:
         "200":
           description: OK
+  /v1/media/{mediaId}/scan:
+    post:
+      summary: Queue malware scan for uploaded media
+      parameters:
+        - $ref: "#/components/parameters/CompanyId"
+        - $ref: "#/components/parameters/UserId"
+        - name: mediaId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Accepted
   /v1/ai-drafts:
     post:
       summary: Start AI draft generation

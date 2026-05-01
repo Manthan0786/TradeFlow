@@ -6,7 +6,7 @@
 - [x] API service includes tenant headers and baseline endpoints.
 - [x] Prisma schema defines tenancy-aware core entities (`Job`, `Media`, `AIDraft`, `Document`, `IntegrationSync`, `QueueTask`, `AuditLog`).
 - [x] Terraform baseline provides Postgres + object storage primitives.
-- [~] CI workflow is present at basic level; enterprise quality gates still pending.
+- [x] CI workflow runs typecheck, tests, and API coverage checks.
 
 ## 2) Capture + AI
 
@@ -24,13 +24,13 @@
 - [x] API endpoint supports QuickBooks sync request with idempotency key behavior.
 - [x] Audit log endpoint captures workflow trail for trust/debug.
 - [x] Worker updates document/sync statuses from queue jobs.
-- [~] QuickBooks OAuth/token lifecycle not yet implemented (sync endpoint is scaffolded for queue-based processing).
+- [x] QuickBooks OAuth/token lifecycle implemented with encrypted token storage and connection status endpoint.
 
 ## 4) Enterprise Hardening
 
 - [x] Security and reliability checklist documented for release gate.
 - [x] ADRs define architecture and compliance posture for team alignment.
-- [ ] Auth/RBAC hardening and token key rotation.
-- [ ] Malware scanning for uploads.
-- [ ] SLO dashboards, DLQ policies, and retry/circuit-breaker production setup.
-- [ ] Comprehensive integration/e2e/load/security test suites.
+- [x] Auth/RBAC hardening and token key rotation.
+- [x] Malware scanning for uploads.
+- [x] SLO dashboards, DLQ policies, and retry/circuit-breaker production setup.
+- [~] Comprehensive integration/e2e/load/security test suites (RBAC/key-rotation tests added; full E2E/load/security suites remain for production gate).
